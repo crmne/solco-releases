@@ -5,6 +5,11 @@ require 'digest'
 
 module Solco
   module StablePackages
+    # Arch packages go only to the pacman repository at pkgs.plenty.is, from
+    # the build directory, never to the release's downloads, whose names
+    # release_retention.rb expects.
+    REPOSITORY_ONLY = %w[archlinux].freeze
+
     def self.collect(input, destination, version, builder: nil)
       raise 'Expected a stable version' unless version.match?(/\A(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\z/)
       unless builder
@@ -13,7 +18,8 @@ module Solco
       end
       manifest = builder.verify(input, ids: %w[linux-amd64 linux-arm64])
       raise 'Native packages have the wrong version' unless manifest.fetch('version') == version
-      files = manifest.fetch('packages').map { |entry| [File.join(input, entry.fetch('path')), entry.fetch('sha256')] }
+      files = manifest.fetch('packages').reject { |entry| REPOSITORY_ONLY.include?(entry['format']) }
+                      .map { |entry| [File.join(input, entry.fetch('path')), entry.fetch('sha256')] }
       names = files.map { |path, _| File.basename(path) }
       raise 'Duplicate native package filenames' unless names.uniq == names
       files.each do |path, digest|

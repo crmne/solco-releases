@@ -130,6 +130,64 @@ class ReleaseWorkflowTest < Minitest::Test
     assert_operator package.index('"$release"/*.so'), :<, check
   end
 
+  def test_pkgs_plenty_is_publishes_after_the_release_behind_its_variable_and_environment
+    hosted = WORKFLOW.fetch('jobs').fetch('hosted-repositories')
+    assert_equal %w[prepare release], hosted.fetch('needs')
+    assert_equal "vars.PUBLISH_HOSTED == 'true'", hosted.fetch('if')
+    assert_equal 'linux-repositories', hosted.fetch('environment')
+    assert_equal({'contents' => 'read'}, hosted.fetch('permissions'))
+    keep = step('Keep the packages for the hosted repositories')
+    assert_equal "vars.PUBLISH_HOSTED == 'true'", keep.fetch('if')
+    assert_operator index('Verify the complete native alpha package set'), :<, index(keep.fetch('name'))
+    assert_operator index('Build stable Linux packages before signing the full download set'), :<, index(keep.fetch('name'))
+    # The unsigned build, before the RPMs in dist/ are signed for the release.
+    assert_operator index(keep.fetch('name')), :<, index('Sign the RPM packages')
+    assert_includes keep.dig('with', 'path'), 'native-packages-complete'
+    assert_includes keep.dig('with', 'path'), 'stable-linux-packages'
+    steps = hosted.fetch('steps')
+    source = steps.find { |entry| entry.dig('with', 'repository') == 'crmne/solco' }.fetch('with')
+    assert_equal '${{ needs.prepare.outputs.source_sha }}', source.fetch('ref')
+    assert_equal 'hosted-repository-packages', steps.find { |entry| entry['uses']&.start_with?('actions/download-artifact') }.dig('with', 'name')
+    publish = steps.find { |entry| entry['name'] == 'Publish hosted repositories' }
+    %w[NATIVE_PACKAGES_GPG_KEY NATIVE_PACKAGES_GPG_PASSPHRASE AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY].each do |name|
+      assert_equal "${{ secrets.#{name} }}", publish.dig('env', name)
+    end
+    assert_includes publish.fetch('run'), '--to apt,dnf,pacman'
+  end
+
+  # A stable release publishes its Linux build, a prerelease the complete
+  # build, which native-packages verifies with every target.
+  def test_hosted_publish_selects_the_targets_its_build_holds
+    publish = WORKFLOW.fetch('jobs').fetch('hosted-repositories').fetch('steps')
+                      .find { |entry| entry['name'] == 'Publish hosted repositories' }.fetch('run')
+    Dir.mktmpdir('solco-hosted-') do |root|
+      bin = File.join(root, 'bin')
+      Dir.mkdir(bin)
+      calls = File.join(root, 'calls.jsonl')
+      File.write(File.join(bin, 'native-packages'), "#!#{RbConfig.ruby}
+require 'json'
+" \
+        "File.open(ENV.fetch('QA_CALLS'), 'a') { |file| file.puts(JSON.generate(ARGV + [ENV.key?('NATIVE_PACKAGES_GPG_PASSPHRASE')])) }\n")
+      File.chmod(0o755, File.join(bin, 'native-packages'))
+      environment = {'PATH' => "#{bin}#{File::PATH_SEPARATOR}#{ENV.fetch('PATH')}", 'QA_CALLS' => calls,
+                     'RUNNER_TEMP' => '/runner', 'NATIVE_PACKAGES_GPG_KEY' => 'key', 'NATIVE_PACKAGES_GPG_PASSPHRASE' => '',
+                     'AWS_ACCESS_KEY_ID' => 'id', 'AWS_SECRET_ACCESS_KEY' => 'secret'}
+      %w[false true].each do |alpha|
+        _, error, status = Open3.capture3(environment.merge('PRIVATE_ALPHA' => alpha), 'bash', '-c', publish, chdir: root)
+        assert status.success?, error
+      end
+      common = %w[--config native-packages.yaml publish --from /runner/hosted-repository-packages --to apt,dnf,pacman]
+      assert_equal [common + %w[--target linux-amd64 --target linux-arm64] + [false], common + [false]],
+                   File.readlines(calls).map { |line| JSON.parse(line) }
+
+      output, status = Open3.capture2e(environment.merge('PRIVATE_ALPHA' => 'true', 'AWS_SECRET_ACCESS_KEY' => ''),
+                                       'bash', '-c', publish, chdir: root)
+      refute status.success?
+      assert_includes output, 'Set the secrets AWS_SECRET_ACCESS_KEY'
+      assert_equal 2, File.readlines(calls).size
+    end
+  end
+
   def test_verification_and_saved_inventory_precede_retirement
     names = ['Publish public binary release', 'Verify published downloads and plan older release retirement',
              'Save the exact verified retirement inventory', 'Retire only the verified older application releases']
@@ -261,7 +319,7 @@ class ReleaseWorkflowTest < Minitest::Test
       FileUtils.mkdir_p([input, destination])
       entries = %w[solco_0.8.0_amd64.deb solco_0.8.0_arm64.deb solco-0.8.0-1.x86_64.rpm solco-0.8.0-1.aarch64.rpm].map do |name|
         File.write(File.join(input, name), "package #{name}")
-        {'path' => name, 'sha256' => Digest::SHA256.file(File.join(input, name)).hexdigest}
+        {'path' => name, 'format' => name[/(deb|rpm)\z/], 'sha256' => Digest::SHA256.file(File.join(input, name)).hexdigest}
       end
       manifest = {'version' => '0.8.0', 'packages' => entries}
       yield input, destination, manifest, VerifiedBuild.new(manifest)
@@ -276,6 +334,18 @@ class ReleaseWorkflowTest < Minitest::Test
       manifest.fetch('packages').each do |entry|
         assert_equal entry.fetch('sha256'), Digest::SHA256.file(File.join(destination, entry.fetch('path'))).hexdigest
       end
+    end
+  end
+
+  # Sources with an Arch target build it for the pacman repository only.
+  def test_arch_packages_are_not_collected_as_release_downloads
+    with_native_packages do |input, destination, manifest, builder|
+      name = 'solco-0.8.0-1-x86_64.pkg.tar.zst'
+      File.write(File.join(input, name), 'arch package')
+      manifest.fetch('packages') << {'path' => name, 'format' => 'archlinux',
+                                     'sha256' => Digest::SHA256.file(File.join(input, name)).hexdigest}
+      assert_equal 4, Solco::StablePackages.collect(input, destination, '0.8.0', builder: builder)
+      refute_includes Dir.children(destination), name
     end
   end
 

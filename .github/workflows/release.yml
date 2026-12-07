@@ -766,6 +766,18 @@ jobs:
             --output "$RUNNER_TEMP/stable-linux-packages"
           ruby .release-policy/scripts/collect_stable_packages.rb \
             "$RUNNER_TEMP/stable-linux-packages" dist "$VERSION"
+      # The build native-packages made, as it made it (Arch packages included,
+      # RPMs not yet signed), for the hosted-repositories job: a prerelease's
+      # complete build, a stable release's Linux build.
+      - name: Keep the packages for the hosted repositories
+        if: vars.PUBLISH_HOSTED == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: hosted-repository-packages
+          retention-days: 3
+          path: ${{ needs.prepare.outputs.private_alpha == 'true' && format('{0}/native-packages-complete', runner.temp) || format('{0}/stable-linux-packages', runner.temp) }}
+          include-hidden-files: true
+          if-no-files-found: error
       # The RPMs carry the Linux repositories' signature, so dnf checks each
       # package as well as the signed repository. Signing happens here, behind
       # the release approval, with the signature time fixed to the source
@@ -936,3 +948,74 @@ jobs:
             --public-key assets/update-public-key.hex \
             --manifest "$RUNNER_TEMP/package-artifact-retirement-plan.json" \
             --publishing-run "$GITHUB_RUN_ID"
+
+  # Plenty's signed apt, dnf and pacman repositories at pkgs.plenty.is
+  # (native-packages.yaml's apt, dnf and pacman sections), after the release
+  # is out, while the variable PUBLISH_HOSTED is true. A prerelease goes to
+  # the beta channel alone, a stable release to stable and beta. The
+  # repositories keep their own copies, so this doesn't race the retirement
+  # of older downloads. docs/linux-repositories.md
+  hosted-repositories:
+    name: Publish to pkgs.plenty.is
+    needs: [prepare, release]
+    if: vars.PUBLISH_HOSTED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    # Plenty's repository key and the R2 credentials live in this
+    # environment, which only main can use.
+    environment: linux-repositories
+    permissions:
+      contents: read
+    # native-packages also locks the bucket while it publishes.
+    concurrency:
+      group: pkgs-plenty-is
+      cancel-in-progress: false
+    steps:
+      # The configuration the packages were built from: native-packages
+      # refuses a build made from another one.
+      - name: Check out private source
+        uses: actions/checkout@v7
+        with:
+          repository: crmne/solco
+          ref: ${{ needs.prepare.outputs.source_sha }}
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+          persist-credentials: false
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0'
+      - uses: actions/download-artifact@v8
+        with:
+          name: hosted-repository-packages
+          path: ${{ runner.temp }}/hosted-repository-packages
+      - name: Install native-packages and createrepo_c
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y createrepo-c
+          gem install native-packages --no-document \
+            --version "$(ruby -ryaml -e 'print YAML.load_file("native-packages.yaml").dig("tool", "version")')"
+      - name: Publish hosted repositories
+        env:
+          PRIVATE_ALPHA: ${{ needs.prepare.outputs.private_alpha }}
+          NATIVE_PACKAGES_GPG_KEY: ${{ secrets.NATIVE_PACKAGES_GPG_KEY }}
+          NATIVE_PACKAGES_GPG_PASSPHRASE: ${{ secrets.NATIVE_PACKAGES_GPG_PASSPHRASE }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          missing=()
+          for name in NATIVE_PACKAGES_GPG_KEY AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
+            [[ -n "${!name}" ]] || missing+=("$name")
+          done
+          if (( ${#missing[@]} )); then
+            echo "::error::Set the secrets ${missing[*]} in the linux-repositories environment to publish to pkgs.plenty.is"
+            exit 1
+          fi
+          # An empty passphrase secret means none.
+          [[ -n "$NATIVE_PACKAGES_GPG_PASSPHRASE" ]] || unset NATIVE_PACKAGES_GPG_PASSPHRASE
+          # A stable release's build holds the two Linux targets; a
+          # prerelease's is the complete build, every target.
+          targets=()
+          [[ "$PRIVATE_ALPHA" == true ]] || targets=(--target linux-amd64 --target linux-arm64)
+          native-packages --config native-packages.yaml publish \
+            --from "$RUNNER_TEMP/hosted-repository-packages" --to apt,dnf,pacman "${targets[@]}"
