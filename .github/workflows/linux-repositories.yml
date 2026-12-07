@@ -2,10 +2,12 @@ name: Linux repositories
 run-name: Linux repositories (${{ github.event_name == 'workflow_run' && github.event.workflow_run.display_title || github.event_name }})
 
 # Keeps Solco's Linux package repositories in step with the published
-# releases: the signed apt and dnf repositories in linux/, the Nix flake's
-# sources in nix/release.json, and the AUR's solco-bin. It runs after every
+# releases: the Nix flake's sources in nix/release.json and the AUR's
+# solco-bin. The signed apt and dnf repositories in linux/ are retired (Solco
+# publishes to pkgs.plenty.is from release.yml): a run with **retire** writes
+# their last state once, and later runs leave them alone. It runs after every
 # release build, every six hours to catch up, and by hand. Nothing here
-# builds Solco: the repositories index each release's own downloads after
+# builds Solco: the AUR and the flake use each release's own downloads after
 # checking them against its signed checksums. See docs/linux-repositories.md.
 
 on:
@@ -18,6 +20,10 @@ on:
     inputs:
       force:
         description: Rewrite and sign the repositories again even if they match the releases
+        type: boolean
+        default: false
+      retire:
+        description: Empty the apt and dnf repositories for good and point their users at pkgs.plenty.is
         type: boolean
         default: false
 
@@ -52,7 +58,7 @@ jobs:
 
   publish:
     needs: plan
-    if: needs.plan.outputs.needed == 'true' || (inputs.force && needs.plan.outputs.beta_tag != '')
+    if: needs.plan.outputs.needed == 'true' || ((inputs.force || inputs.retire) && needs.plan.outputs.beta_tag != '')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # The signing key and the AUR key live in this environment, which only
@@ -90,3 +96,4 @@ jobs:
           aur-known-hosts: ${{ secrets.AUR_KNOWN_HOSTS }}
           github-token: ${{ github.token }}
           force: ${{ inputs.force && 'true' || 'false' }}
+          retire: ${{ inputs.retire && 'true' || 'false' }}

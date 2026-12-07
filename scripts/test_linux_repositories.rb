@@ -204,6 +204,71 @@ class LinuxRepositoriesTest < Minitest::Test
     end
   end
 
+  def test_retirement_empties_apt_and_dnf_and_points_users_at_pkgs_plenty_is
+    with_root do |root|
+      update(root, [release('v1.0.0-beta.1')])
+      suite = File.join(root, 'linux/apt/dists/beta')
+      repodata = File.join(root, 'linux/rpm/beta/repodata')
+      before = Dir.glob(File.join(suite, '**/by-hash/SHA256/*')).map { File.basename(_1) }
+      old_primary = Dir.children(repodata).grep(/primary/)
+      date = Time.utc(2026, 12, 7, 12)
+
+      assert_equal %w[beta], Repositories.retire(root:, signer: FakeSigner.new, tools: FakeTools.new, date:)
+
+      %w[amd64 arm64].each { |arch| assert_equal '', File.read(File.join(suite, "main/binary-#{arch}/Packages")) }
+      release_file = File.read(File.join(suite, 'Release'))
+      assert_includes release_file, "Origin: Solco\nLabel: Solco moved to pkgs.plenty.is\nSuite: beta\n"
+      assert_includes release_file, "Description: Retired. Solco installs from https://pkgs.plenty.is now: https://github.com/crmne/solco-releases#linux\n"
+      assert_includes release_file, "Date: Mon, 07 Dec 2026 12:00:00 UTC\n"
+      assert_equal "SIGNED\n#{release_file}", File.read(File.join(suite, 'InRelease'))
+      assert File.exist?(File.join(suite, 'Release.gpg'))
+      # A client holding the previous InRelease still finds its indexes.
+      assert_empty before - Dir.glob(File.join(suite, '**/by-hash/SHA256/*')).map { File.basename(_1) }
+
+      primary = Dir.children(repodata).grep(/primary/) - old_primary
+      assert_equal 1, primary.size
+      assert_equal 'https://github.com/crmne/solco-releases/releases/download/ ', File.read(File.join(repodata, primary.first))
+      assert_includes File.read(File.join(repodata, 'repomd.xml.asc')), 'SIGNATURE of'
+
+      sources = File.read(File.join(root, 'linux/apt/solco-beta.sources'))
+      assert sources.start_with?("# Retired: Solco installs from Plenty's repositories at https://pkgs.plenty.is now.\n" \
+                                 "# Delete this file and add those instead: https://github.com/crmne/solco-releases#linux\nTypes: deb\n")
+      assert_includes sources, " -----BEGIN PGP PUBLIC KEY BLOCK-----\n"
+      repo = File.read(File.join(root, 'linux/rpm/solco-beta.repo'))
+      assert repo.start_with?("# Retired: Solco installs"), repo
+      assert_includes repo, "[solco-beta]\nname=Solco (beta)\n"
+      assert_includes repo, "# The repository metadata is signed"
+      assert_equal '2026-12-07T12:00:00Z', Repositories.read_state(root).fetch('retired')
+
+      # Retiring again writes the same notice once.
+      Repositories.retire(root:, signer: FakeSigner.new, tools: FakeTools.new, date:)
+      assert_equal sources, File.read(File.join(root, 'linux/apt/solco-beta.sources'))
+    end
+  end
+
+  def test_after_retirement_only_the_nix_sources_follow_the_releases
+    with_root do |root|
+      update(root, [release('v1.0.0-beta.1')])
+      Repositories.retire(root:, signer: FakeSigner.new, tools: FakeTools.new, date: Time.utc(2026, 12, 7))
+      linux = Dir.glob(File.join(root, 'linux/**/*')).reject { _1.end_with?('state.json') }
+                 .to_h { [_1, File.file?(_1) && File.read(_1)] }
+      Dir.mktmpdir do |cache|
+        downloads = FakeDownloads.new(cache)
+        assert_equal %w[beta], update(root, [release('v1.0.0-beta.2')], downloads:)
+        # Only checksums.txt: no packages are downloaded to index.
+        assert_empty Dir.children(cache)
+      end
+      assert_equal linux, Dir.glob(File.join(root, 'linux/**/*')).reject { _1.end_with?('state.json') }
+                             .to_h { [_1, File.file?(_1) && File.read(_1)] }
+      assert_equal '1.0.0-beta.2', JSON.parse(File.read(File.join(root, 'nix/release.json'))).fetch('version')
+      state = Repositories.read_state(root)
+      assert_equal 'v1.0.0-beta.2', state.dig('channels', 'beta', 'tag')
+      assert state.key?('retired')
+      plan = Repositories.plan(root:, releases: [release('v1.0.0-beta.2')], aur_version: '1.0.0beta.2-1')
+      assert_equal false, plan.fetch('needed')
+    end
+  end
+
   def test_plan_compares_the_state_and_the_aur_with_the_releases
     with_root do |root|
       releases = [release('v1.0.0-alpha.1')]

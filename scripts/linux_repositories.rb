@@ -5,6 +5,10 @@
 # releases: the signed apt and dnf repositories and the Nix flake's sources
 # in this repository (linux/ and nix/), and the AUR's solco-bin recipe.
 #
+# The apt and dnf repositories are retired: Solco publishes to Plenty's
+# repositories at pkgs.plenty.is instead. `retire` writes their last state,
+# empty and pointing there, and later updates leave them alone.
+#
 # Nothing here rebuilds or repackages Solco. Every repository serves the
 # official .deb, .rpm and .tar.gz downloads of a release, after checking them
 # against its checksums.txt and the publisher signature. See
@@ -42,6 +46,13 @@ module Solco
     CHANNELS = %w[beta stable].freeze
     STATE = 'linux/state.json'
     KEY = 'linux/solco-packages.asc'
+    # Where Solco's Linux packages are published since the apt and dnf
+    # repositories here retired, and the instructions for adding them.
+    MOVED = 'https://pkgs.plenty.is'
+    INSTALL = "https://github.com/#{REPOSITORY}#linux"
+    # apt shows a changed Label on the next update and asks the user to
+    # accept it, so this is the line apt users read.
+    RETIRED_LABEL = 'Solco moved to pkgs.plenty.is'
 
     Architecture = Struct.new(:deb, :rpm, :nix, :arch, :target, keyword_init: true) do
       def deb_name(version) = "solco_#{native(version)}_#{deb}.deb"
@@ -103,6 +114,8 @@ module Solco
       path = File.join(root, STATE)
       File.exist?(path) ? JSON.parse(File.read(path)) : {'channels' => {}}
     end
+
+    def self.retired?(state) = state.key?('retired')
 
     # What a channel's repositories publish, compared to decide whether a run
     # has anything to do.
@@ -235,15 +248,35 @@ module Solco
             "SHA256: #{checksums.fetch(name)}\n"
           index(suite, "main/binary-#{architecture.deb}", stanza)
         end
+        sign(suite, keep, indexes, channel, date, label: 'Solco',
+             description: "Solco #{channel} builds, from https://github.com/#{REPOSITORY}/releases")
+      end
+
+      # The suite's last state: no packages, so nothing ever names a
+      # retired download, and a new Label that apt shows on the next update.
+      # Installed copies stay installed.
+      def retire(channel, date)
+        suite = File.join(@root, 'linux', 'apt', 'dists', channel)
+        release_path = File.join(suite, 'Release')
+        keep = File.exist?(release_path) ? hashes(File.read(release_path)) : []
+        indexes = ARCHITECTURES.flat_map { |architecture| index(suite, "main/binary-#{architecture.deb}", '') }
+        sign(suite, keep, indexes, channel, date, label: RETIRED_LABEL,
+             description: "Retired. Solco installs from #{MOVED} now: #{INSTALL}")
+      end
+
+      private
+
+      def sign(suite, keep, indexes, channel, date, label:, description:)
+        release_path = File.join(suite, 'Release')
         release = <<~RELEASE
           Origin: Solco
-          Label: Solco
+          Label: #{label}
           Suite: #{channel}
           Codename: #{channel}
           Date: #{date.utc.strftime('%a, %d %b %Y %H:%M:%S UTC')}
           Architectures: #{ARCHITECTURES.map(&:deb).join(' ')}
           Components: main
-          Description: Solco #{channel} builds, from https://github.com/#{REPOSITORY}/releases
+          Description: #{description}
           Acquire-By-Hash: yes
           SHA256:
         RELEASE
@@ -253,8 +286,6 @@ module Solco
         @signer.detach(release_path, File.join(suite, 'Release.gpg'))
         prune(suite, keep + hashes(release))
       end
-
-      private
 
       def index(suite, directory, packages)
         compressed = StringIO.new(+'', 'wb')
@@ -292,6 +323,16 @@ module Solco
       end
 
       def write(channel, version, files)
+        paths = ARCHITECTURES.to_h { |architecture| [architecture.rpm_name(version), files.fetch(architecture.rpm_name(version))] }
+        index(channel, paths, "#{DOWNLOADS}/#{version.tag}/")
+      end
+
+      # The repository's last state: metadata that lists no packages.
+      def retire(channel) = index(channel, {}, "#{DOWNLOADS}/")
+
+      private
+
+      def index(channel, paths, baseurl)
         repodata = File.join(@root, 'linux', 'rpm', channel, 'repodata')
         repomd = File.join(repodata, 'repomd.xml')
         keep = File.exist?(repomd) ? locations(File.read(repomd)) : []
@@ -299,11 +340,8 @@ module Solco
           input = File.join(work, 'input')
           output = File.join(work, 'output')
           FileUtils.mkdir_p([input, output])
-          ARCHITECTURES.each do |architecture|
-            name = architecture.rpm_name(version)
-            FileUtils.ln_s(File.expand_path(files.fetch(name)), File.join(input, name))
-          end
-          @tools.createrepo(input, output, "#{DOWNLOADS}/#{version.tag}/")
+          paths.each { |name, path| FileUtils.ln_s(File.expand_path(path), File.join(input, name)) }
+          @tools.createrepo(input, output, baseurl)
           FileUtils.mkdir_p(repodata)
           Dir.children(File.join(output, 'repodata')).each do |name|
             FileUtils.cp(File.join(output, 'repodata', name), File.join(repodata, name))
@@ -317,8 +355,6 @@ module Solco
           File.delete(File.join(repodata, name))
         end
       end
-
-      private
 
       def locations(repomd) = repomd.scan(%r{<location href="repodata/([^"]+)"}).flatten
     end
@@ -384,20 +420,55 @@ module Solco
       REPO
     end
 
+    # The retired channel's .sources and .repo files: still valid, for the
+    # empty repository, and saying where Solco went.
+    def self.retired_sources(root, channel)
+      notice = <<~NOTICE
+        # Retired: Solco installs from Plenty's repositories at #{MOVED} now.
+        # Delete this file and add those instead: #{INSTALL}
+      NOTICE
+      %W[linux/apt/solco-#{channel}.sources linux/rpm/solco-#{channel}.repo].each do |relative|
+        path = File.join(root, relative)
+        File.write(path, notice + File.read(path).lines.drop_while { |line| line.start_with?('#') }.join)
+      end
+    end
+
+    # Writes the apt and dnf repositories' last state: every channel empty,
+    # signed, and pointing users at pkgs.plenty.is. Later updates leave them
+    # alone and keep only the Nix sources current.
+    def self.retire(root:, signer:, tools: Tools.new, date: Time.now)
+      state = read_state(root)
+      channels = state.fetch('channels').keys
+      raise 'No published channel to retire' if channels.empty?
+
+      channels.each do |channel|
+        Apt.new(root, signer, tools:).retire(channel, date)
+        Rpm.new(root, signer, tools:).retire(channel)
+        retired_sources(root, channel)
+      end
+      state['retired'] = date.utc.iso8601
+      File.write(File.join(root, STATE), JSON.pretty_generate(state) + "\n")
+      channels
+    end
+
     # Brings every repository up to date with the published releases.
-    # Returns the channels that changed.
+    # Returns the channels that changed. Once retired, the apt and dnf
+    # repositories stay as `retire` left them.
     def self.update(root:, releases:, downloads:, signer:, tools: Tools.new, force: false)
       state = read_state(root)
+      retired = retired?(state)
       changed = []
       channels(releases).each do |channel, (version, release)|
-        checksums, files = downloads.fetch(version, package_names(version))
+        checksums, files = downloads.fetch(version, retired ? [] : package_names(version))
         published = channel_state(version, checksums)
         next if !force && state.dig('channels', channel) == published
 
-        date = Time.iso8601(release.fetch('published_at'))
-        Apt.new(root, signer, tools:).write(channel, version, files, checksums, date)
-        Rpm.new(root, signer, tools:).write(channel, version, files)
-        sources(root, channel, rpm_signed: ARCHITECTURES.all? { |a| tools.rpm_signed?(files.fetch(a.rpm_name(version))) })
+        unless retired
+          date = Time.iso8601(release.fetch('published_at'))
+          Apt.new(root, signer, tools:).write(channel, version, files, checksums, date)
+          Rpm.new(root, signer, tools:).write(channel, version, files)
+          sources(root, channel, rpm_signed: ARCHITECTURES.all? { |a| tools.rpm_signed?(files.fetch(a.rpm_name(version))) })
+        end
         nix(root, version, checksums) if channel == 'beta'
         state['channels'][channel] = published
         changed << channel
@@ -488,6 +559,7 @@ if $PROGRAM_NAME == __FILE__
       parser.banner = <<~USAGE
         linux_repositories.rb plan [--output PATH]
         linux_repositories.rb update --public-key HEX_FILE --key-fingerprint FPR --cache DIR [--force]
+        linux_repositories.rb retire --key-fingerprint FPR
         linux_repositories.rb pkgbuild --public-key HEX_FILE --cache DIR --output PATH [--current PATH]
         linux_repositories.rb commit --message TEXT
       USAGE
@@ -519,6 +591,9 @@ if $PROGRAM_NAME == __FILE__
       changed = repositories.update(root: options[:root], releases: releases.call, downloads:,
         signer: repositories::Signer.new(options.fetch(:fingerprint)), force: options[:force])
       puts changed.empty? ? 'Repositories already match the releases' : "Updated: #{changed.join(', ')}"
+    when 'retire'
+      retired = repositories.retire(root: options[:root], signer: repositories::Signer.new(options.fetch(:fingerprint)))
+      puts "Retired the apt and dnf repositories: #{retired.join(', ')}"
     when 'pkgbuild'
       version, = repositories.channels(releases.call).fetch('beta') { raise 'No published release' }
       downloads = repositories::Downloads.new(options.fetch(:cache), File.read(options.fetch(:public_key)))
@@ -530,7 +605,7 @@ if $PROGRAM_NAME == __FILE__
       sha = github.commit(options[:root], %w[linux nix], options.fetch(:message))
       puts sha ? "Committed #{sha}" : 'Nothing to commit'
     else
-      raise 'Expected plan, update, pkgbuild or commit'
+      raise 'Expected plan, update, retire, pkgbuild or commit'
     end
   rescue StandardError => error
     warn "Linux repositories: #{error.message}"

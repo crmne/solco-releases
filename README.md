@@ -47,27 +47,53 @@ next to your file, then:
 ## Linux
 
 Install Solco from your package manager to get each new beta with your other
-updates. Every route installs the official downloads from this page.
+updates. Solco's packages are in Plenty's signed repositories at
+[pkgs.plenty.is](https://pkgs.plenty.is), with Plenty's other apps. While
+Solco is in private beta, add the beta channel, `plenty-beta`: it gets every
+beta, and every stable release too.
 
 **Debian 13 or later, Ubuntu 24.04 or later:**
 
 ```sh
-sudo wget -qO /etc/apt/sources.list.d/solco.sources https://github.com/crmne/solco-releases/raw/main/linux/apt/solco-beta.sources
+sudo install -d -m 0755 /etc/apt/keyrings
+sudo curl -fsSLo /etc/apt/keyrings/plenty-beta.gpg https://pkgs.plenty.is/apt/beta/plenty-beta.gpg
+sudo curl -fsSLo /etc/apt/sources.list.d/plenty-beta.sources https://pkgs.plenty.is/apt/beta/plenty-beta.sources
 sudo apt update && sudo apt install solco
 ```
 
 **Fedora 40 or later:**
 
 ```sh
-sudo curl -fsSLo /etc/yum.repos.d/solco.repo https://github.com/crmne/solco-releases/raw/main/linux/rpm/solco-beta.repo
+sudo curl -fsSLo /etc/yum.repos.d/plenty-beta.repo https://pkgs.plenty.is/rpm/beta/plenty-beta.repo
 sudo dnf install solco
 ```
 
-dnf asks once to import Solco's package key. Its fingerprint is
-`61A8 5B1F 7706 63CC D1A9  D262 5DF3 0EBB 7D46 44E7`.
+dnf asks once to import Plenty's repository key. Its fingerprint is
+`B0B9 5BF2 B3E8 8339 9AD4  0821 0F7B 5D50 F63E 25E8`.
 
-**Arch Linux** ([AUR](https://aur.archlinux.org/packages/solco-bin)), with an
-AUR helper such as `yay` or `paru`:
+**Arch Linux**, from the beta channel's pacman repository:
+
+```sh
+curl -fsSL https://pkgs.plenty.is/arch/beta/plenty-beta.asc | sudo pacman-key --add -
+sudo pacman-key --lsign-key B0B95BF2B3E883399AD408210F7B5D50F63E25E8
+```
+
+Then add this to `/etc/pacman.conf`, above a `[plenty]` section if you have
+one (pacman takes a package from the first repository that has it):
+
+```ini
+[plenty-beta]
+SigLevel = Required
+Server = https://pkgs.plenty.is/arch/beta/$arch
+```
+
+```sh
+sudo pacman -Syu solco
+```
+
+Or from the [AUR](https://aur.archlinux.org/packages/solco-bin), with an AUR
+helper such as `yay` or `paru`. It installs the same files as the `solco`
+package, so install one or the other:
 
 ```sh
 yay -S solco-bin
@@ -84,9 +110,18 @@ nix profile add github:crmne/solco-releases
 input and `inputs.solco.packages.${pkgs.system}.solco` to
 `environment.systemPackages`.
 
-Update with `sudo apt upgrade`, `sudo dnf upgrade`, your AUR helper,
-`nix profile upgrade --all` or `nix flake update solco`. How the repositories
-work: [docs/linux-repositories.md](docs/linux-repositories.md).
+Update with `sudo apt upgrade`, `sudo dnf upgrade`, `sudo pacman -Syu`, your
+AUR helper, `nix profile upgrade --all` or `nix flake update solco`. How the
+repositories work: [docs/linux-repositories.md](docs/linux-repositories.md).
+
+**Installed from Solco's own repositories before?** They are retired and get
+no new betas. Remove them, then add `plenty-beta` as above; Solco stays
+installed and updates from there:
+
+```sh
+sudo rm /etc/apt/sources.list.d/solco.sources   # Debian and Ubuntu
+sudo rm /etc/yum.repos.d/solco.repo             # Fedora
+```
 
 ## Updates
 
@@ -107,8 +142,8 @@ describes these checks.
 
 - The macOS app, the Windows installer and the portable Windows and Linux
   archives update themselves.
-- Copies installed with apt, dnf, the AUR or Nix update through that package
-  manager (see [Linux](#linux)). A DEB or RPM downloaded from this page updates
+- Copies installed with apt, dnf, pacman, the AUR or Nix update through that
+  package manager (see [Linux](#linux)). A DEB or RPM downloaded from this page updates
   by installing the new package from this page.
 - When a release changes the bundled analysis models, its release notes ask
   portable copies to download the full archive once.

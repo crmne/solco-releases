@@ -1,8 +1,9 @@
 name: Update the Linux package repositories
 description: >
-  Brings the signed apt and dnf repositories (linux/), the Nix flake's sources
-  (nix/release.json) and the AUR's solco-bin up to date with the published
-  releases. See docs/linux-repositories.md.
+  Brings the Nix flake's sources (nix/release.json) and the AUR's solco-bin
+  up to date with the published releases, and the signed apt and dnf
+  repositories (linux/) until they are retired; with retire, writes their
+  last state. See docs/linux-repositories.md.
 
 inputs:
   public-key:
@@ -22,6 +23,9 @@ inputs:
     required: true
   force:
     description: Write and sign the repositories again even if they match the releases
+    default: 'false'
+  retire:
+    description: Empty the apt and dnf repositories for good and point their users at pkgs.plenty.is
     default: 'false'
 
 runs:
@@ -52,7 +56,14 @@ runs:
         echo "GNUPGHOME=$GNUPGHOME" >> "$GITHUB_ENV"
         echo "LINUX_REPOSITORY_KEY=$fingerprint" >> "$GITHUB_ENV"
         echo "LINUX_PUBLISHER_KEY=$(realpath "$PUBLIC_KEY")" >> "$GITHUB_ENV"
-    - name: Update the apt and dnf repositories and the Nix sources
+    # Once: every apt and dnf channel empty and signed, with a Label apt
+    # shows and .sources and .repo files that name pkgs.plenty.is.
+    - name: Retire the apt and dnf repositories
+      if: inputs.retire == 'true'
+      shell: bash
+      working-directory: .linux-repositories
+      run: ruby scripts/linux_repositories.rb retire --key-fingerprint "$LINUX_REPOSITORY_KEY"
+    - name: Update the Nix sources, and apt and dnf until they retire
       shell: bash
       working-directory: .linux-repositories
       env:
@@ -68,7 +79,8 @@ runs:
       working-directory: .linux-repositories
       env:
         GH_TOKEN: ${{ inputs.github-token }}
-      run: ruby scripts/linux_repositories.rb commit --message "Update the Linux package repositories"
+        MESSAGE: ${{ inputs.retire == 'true' && 'Retire the apt and dnf repositories, which moved to pkgs.plenty.is' || 'Update the Linux package repositories' }}
+      run: ruby scripts/linux_repositories.rb commit --message "$MESSAGE"
     - name: Render the AUR recipe
       shell: bash
       working-directory: .linux-repositories
