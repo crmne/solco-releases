@@ -207,7 +207,7 @@ jobs:
       - uses: ruby/setup-ruby@v1
         if: steps.intel.outputs.supported == 'true'
         with:
-          ruby-version: '4.0'
+          ruby-version: '4.1'
       - name: Intel Mac ONNX Runtime
         if: steps.intel.outputs.supported == 'true'
         shell: bash
@@ -321,7 +321,7 @@ jobs:
           persist-credentials: false
       - uses: ruby/setup-ruby@v1
         with:
-          ruby-version: '4.0'
+          ruby-version: '4.1'
       - run: |
           gem install minitest --version 6.0.6 --no-document
           ruby scripts/test_release_retention.rb
@@ -352,7 +352,7 @@ jobs:
           persist-credentials: false
       - uses: ruby/setup-ruby@v1
         with:
-          ruby-version: '4.0'
+          ruby-version: '4.1'
       - run: |
           gem install minitest --version 6.0.6 --no-document
           gem install minitest-mock --version 5.27.0 --no-document

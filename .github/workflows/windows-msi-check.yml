@@ -37,7 +37,7 @@ jobs:
           persist-credentials: false
       - uses: ruby/setup-ruby@v1
         with:
-          ruby-version: '4.0'
+          ruby-version: '4.1'
       - name: Install WiX Toolset 5
         shell: pwsh
         run: |
