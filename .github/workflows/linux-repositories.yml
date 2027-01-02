@@ -44,7 +44,7 @@ jobs:
       needed: ${{ steps.plan.outputs.needed }}
       beta_tag: ${{ steps.plan.outputs.beta_tag }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: main
           persist-credentials: false
@@ -67,7 +67,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: main
           persist-credentials: false
@@ -75,7 +75,7 @@ jobs:
       # private source, as the release job checks them, so this repository
       # alone cannot change which key it trusts.
       - name: Check out the publisher key from the release's source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: crmne/solco
           ref: ${{ needs.plan.outputs.beta_tag }}

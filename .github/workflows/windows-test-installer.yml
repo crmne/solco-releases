@@ -33,7 +33,7 @@ jobs:
           SOURCE_SHA: ${{ inputs.source_sha }}
         run: |
           [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo 'source_sha must be 40 lowercase hexadecimal characters' >&2; exit 1; }
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: crmne/solco
           ref: ${{ inputs.source_sha }}
@@ -42,7 +42,7 @@ jobs:
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: '4.0'
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           targets: x86_64-pc-windows-msvc
       - run: rustup target add x86_64-pc-windows-msvc
@@ -58,7 +58,7 @@ jobs:
       - name: Require the private model revision
         shell: bash
         run: test -n "$SOLCO_MODEL_SOURCE_REVISION"
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: crmne/solco
           ref: ${{ env.SOLCO_MODEL_SOURCE_REVISION }}
@@ -134,7 +134,7 @@ jobs:
           native-packages --config native-packages.yaml build \
             --version "$VERSION" --target windows-amd64-msi --output "$RUNNER_TEMP/native-packages-msi"
           find "$RUNNER_TEMP/native-packages-msi" -name '*.msi' -exec sha256sum {} \;
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: windows-test-installer
           retention-days: 1

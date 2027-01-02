@@ -51,7 +51,7 @@ jobs:
       actions: write
     steps:
       - name: Find the private master commit
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: crmne/solco
           ref: master
@@ -133,7 +133,7 @@ jobs:
           [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "Expected a full commit hash"; exit 1; }
 
       - name: Check out private source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: crmne/solco
           ref: ${{ env.SOURCE_SHA }}
@@ -190,11 +190,11 @@ jobs:
       # One cache generation per platform. mbx has no Intel Mac build, so
       # that runner builds with Cargo alone, keeping only the downloaded
       # crates between runs.
-      - uses: jdx/mr-boxington-action@v1
+      - uses: jdx/mr-boxington-action@0ff597cb7a26a917e133084777f9eac911932457 # v1
         if: steps.intel.outputs.supported == ''
         with:
           cache-generation: test-${{ matrix.os }}-v1
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         if: steps.intel.outputs.supported == 'true'
         with:
           path: |
@@ -316,7 +316,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - uses: ruby/setup-ruby@v1
@@ -344,7 +344,7 @@ jobs:
           set -euo pipefail
           [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "Expected a full commit hash"; exit 1; }
       - name: Check out private source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: crmne/solco
           ref: ${{ env.SOURCE_SHA }}
