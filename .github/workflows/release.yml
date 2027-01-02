@@ -42,7 +42,7 @@ jobs:
       private_alpha: ${{ steps.inputs.outputs.private_alpha }}
     steps:
       - name: Check out public policy before building
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: crmne/solco-releases
           ref: ${{ github.sha }}
@@ -55,7 +55,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: ruby .release-policy/scripts/release_retention.rb check-publication --tag "$RELEASE_TAG"
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: crmne/solco
           ref: ${{ env.SOURCE_REF }}
@@ -138,7 +138,7 @@ jobs:
             package_target: windows-amd64
     steps:
       - name: Check out private source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: crmne/solco
           ref: ${{ needs.prepare.outputs.source_sha }}
@@ -147,7 +147,7 @@ jobs:
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: '4.0'
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           targets: ${{ matrix.target }}
       - run: rustup target add ${{ matrix.target }}
@@ -174,7 +174,7 @@ jobs:
 
       - name: Check out the pinned private model bundle
         if: needs.prepare.outputs.private_alpha == 'true'
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: crmne/solco
           ref: ${{ env.SOLCO_MODEL_SOURCE_REVISION }}
@@ -397,7 +397,7 @@ jobs:
           native-packages sign-windows @installers
           if ($LASTEXITCODE -ne 0) { throw "Signing failed with exit code $LASTEXITCODE" }
 
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         if: runner.os == 'Linux' && needs.prepare.outputs.private_alpha == 'true'
         with:
           go-version: '1.26.4'
@@ -428,7 +428,7 @@ jobs:
               --version "$VERSION" --target "$PACKAGE_TARGET-msi" --output "$RUNNER_TEMP/native-packages-msi"
             echo msi=true >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: needs.prepare.outputs.private_alpha == 'true'
         with:
           name: native-packages-${{ matrix.package_target }}
@@ -436,7 +436,7 @@ jobs:
           path: ${{ runner.temp }}/native-packages/
           include-hidden-files: true
           if-no-files-found: error
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: steps.native.outputs.msi == 'true'
         with:
           name: native-packages-${{ matrix.package_target }}-msi
@@ -445,7 +445,7 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: application-${{ matrix.target }}
           retention-days: 1
@@ -469,14 +469,14 @@ jobs:
       APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
     steps:
       - name: Check out private source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: crmne/solco
           ref: ${{ needs.prepare.outputs.source_sha }}
           ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
           persist-credentials: false
       - name: Check out macOS runner maintenance policy
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: crmne/solco-releases
           ref: ${{ github.sha }}
@@ -485,7 +485,7 @@ jobs:
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: '4.0'
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
       - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
@@ -523,7 +523,7 @@ jobs:
 
       - name: Check out the pinned private model bundle
         if: needs.prepare.outputs.private_alpha == 'true'
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: crmne/solco
           ref: ${{ env.SOLCO_MODEL_SOURCE_REVISION }}
@@ -621,7 +621,7 @@ jobs:
           export SOURCE_DATE_EPOCH="$SOLCO_ALPHA_RELEASED_AT"
           native-packages --config native-packages.yaml build \
             --version "$VERSION" --target "$MAC_PACKAGE" --output "$RUNNER_TEMP/native-packages"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: needs.prepare.outputs.private_alpha == 'true'
         with:
           name: native-packages-${{ env.MAC_PACKAGE }}
@@ -688,7 +688,7 @@ jobs:
             tar czf "dist/$legacy.tar.gz" -C "$RUNNER_TEMP/portable-signed" "$legacy"
           fi
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: application-${{ env.MAC_PACKAGE }}
           retention-days: 1
@@ -713,7 +713,7 @@ jobs:
       cancel-in-progress: false
     steps:
       - name: Check out private source for release notes
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: crmne/solco
           ref: ${{ needs.prepare.outputs.source_sha }}
@@ -721,7 +721,7 @@ jobs:
           ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
           persist-credentials: false
       - name: Check out public release policy
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: crmne/solco-releases
           ref: ${{ github.sha }}
@@ -730,12 +730,12 @@ jobs:
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: '4.0'
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: application-*
           path: dist
           merge-multiple: true
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         if: needs.prepare.outputs.private_alpha == 'true'
         with:
           pattern: native-packages-*
@@ -748,7 +748,7 @@ jobs:
             --version "$(ruby -ryaml -e 'print YAML.load_file("native-packages.yaml").dig("tool", "version")')"
           ruby scripts/collect_alpha_packages.rb "$RUNNER_TEMP/native-package-inputs" \
             "$RUNNER_TEMP/native-packages-complete" dist "$VERSION"
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         if: needs.prepare.outputs.private_alpha != 'true'
         with:
           go-version: '1.26.4'
@@ -771,7 +771,7 @@ jobs:
       # complete build, a stable release's Linux build.
       - name: Keep the packages for the hosted repositories
         if: vars.PUBLISH_HOSTED == 'true'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: hosted-repository-packages
           retention-days: 3
@@ -896,7 +896,7 @@ jobs:
             --public-key assets/update-public-key.hex \
             --manifest "$RUNNER_TEMP/release-retirement-plan.json"
       - name: Save the exact verified retirement inventory
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-retirement-${{ env.RELEASE_TAG }}
           path: ${{ runner.temp }}/release-retirement-plan.json
@@ -932,7 +932,7 @@ jobs:
             --manifest "$RUNNER_TEMP/package-artifact-retirement-plan.json" \
             --publishing-run "$GITHUB_RUN_ID"
       - name: Save the exact package artifact retirement inventory
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: package-artifact-retirement-${{ env.RELEASE_TAG }}
           path: ${{ runner.temp }}/package-artifact-retirement-plan.json
@@ -974,7 +974,7 @@ jobs:
       # The configuration the packages were built from: native-packages
       # refuses a build made from another one.
       - name: Check out private source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: crmne/solco
           ref: ${{ needs.prepare.outputs.source_sha }}
@@ -983,7 +983,7 @@ jobs:
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: '4.0'
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: hosted-repository-packages
           path: ${{ runner.temp }}/hosted-repository-packages
